@@ -9,7 +9,7 @@ import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
 enum class PeriodType(val label: String) { WEEK("Hét"), MONTH("Hónap"), YEAR("Év") }
-data class ChartPoint(val label: String, val value: Double)
+data class ChartPoint(val label: String, val value: Double, val detailLabel: String = label)
 data class ModeSummary(val key: String, val label: String, val distanceKm: Double, val tripCount: Int)
 data class PlaceSummary(val key: String, val label: String, val visits: Int)
 
@@ -59,12 +59,19 @@ object TimelineAnalytics {
         val visits = selected.filter { it.kind == RecordKind.VISIT }
         val distanceKm = movements.sumOf { it.distanceMeters.coerceAtLeast(0.0) } / 1000.0
 
-        val places = visits.groupBy { it.placeKey }.map { (key, items) ->
+        val meaningfulVisits = visits.filter {
+            it.placeId != null || !it.placeName.isNullOrBlank() ||
+                (it.latitude != null && it.longitude != null)
+        }
+        val places = meaningfulVisits.groupBy { it.placeKey }.map { (key, items) ->
             val first = items.first()
             val coordinateLabel = if (first.latitude != null && first.longitude != null) {
-                "%.3f, %.3f".format(Locale.US, first.latitude, first.longitude)
+                "%.4f, %.4f".format(Locale.US, first.latitude, first.longitude)
             } else null
-            PlaceSummary(key, first.placeName?.takeIf { it.isNotBlank() } ?: coordinateLabel ?: "Megjelölt hely", items.size)
+            val readableName = first.placeName?.takeIf {
+                it.isNotBlank() && it.uppercase(Locale.ROOT) !in setOf("UNKNOWN", "UNSPECIFIED", "OTHER")
+            }
+            PlaceSummary(key, readableName ?: coordinateLabel ?: "Látogatott hely", items.size)
         }.sortedByDescending { it.visits }.take(5)
 
         val activeDays = selected.map { it.start.atZone(zone).toLocalDate() }.distinct().size
@@ -87,27 +94,39 @@ object TimelineAnalytics {
                 val labels = listOf("H", "K", "Sze", "Cs", "P", "Szo", "V")
                 (0..6).map { offset ->
                     val date = rangeStart.plusDays(offset.toLong())
-                    ChartPoint(labels[offset], movements.filter { it.start.atZone(zone).toLocalDate() == date }
-                        .sumOf { it.distanceMeters } / 1000.0)
+                    ChartPoint(
+                        labels[offset],
+                        movements.filter { it.start.atZone(zone).toLocalDate() == date }
+                            .sumOf { it.distanceMeters } / 1000.0,
+                        date.dayOfWeek.getDisplayName(TextStyle.FULL, hu).replaceFirstChar { it.uppercase(hu) }
+                    )
                 }
             }
             PeriodType.MONTH -> (0..4).map { bucket ->
-                ChartPoint((bucket + 1).toString() + ". hét", movements.filter {
-                    ((it.start.atZone(zone).dayOfMonth - 1) / 7) == bucket
-                }.sumOf { it.distanceMeters } / 1000.0)
+                ChartPoint(
+                    (bucket + 1).toString() + ". hét",
+                    movements.filter { ((it.start.atZone(zone).dayOfMonth - 1) / 7) == bucket }
+                        .sumOf { it.distanceMeters } / 1000.0,
+                    (bucket + 1).toString() + ". hét a hónapban"
+                )
             }
             PeriodType.YEAR -> {
                 val labels = listOf("Jan", "Feb", "Már", "Ápr", "Máj", "Jún", "Júl", "Aug", "Szep", "Okt", "Nov", "Dec")
                 (1..12).map { month ->
-                    ChartPoint(labels[month - 1], movements.filter { it.start.atZone(zone).monthValue == month }
-                        .sumOf { it.distanceMeters } / 1000.0)
+                    ChartPoint(
+                        labels[month - 1],
+                        movements.filter { it.start.atZone(zone).monthValue == month }
+                            .sumOf { it.distanceMeters } / 1000.0,
+                        java.time.Month.of(month).getDisplayName(TextStyle.FULL, hu)
+                            .replaceFirstChar { it.uppercase(hu) }
+                    )
                 }
             }
         }
 
         return TimelineSummary(
             period, rangeStart, rangeEnd, distanceKm, movements.size, visits.size,
-            visits.map { it.placeKey }.distinct().size, activeDays,
+            meaningfulVisits.map { it.placeKey }.distinct().size, activeDays,
             movements.sumOf { it.durationMinutes },
             (movements.maxOfOrNull { it.distanceMeters } ?: 0.0) / 1000.0,
             busiestDay, chart, modes, places

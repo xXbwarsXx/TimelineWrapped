@@ -69,16 +69,17 @@ object TimelineParser {
         val visit = obj.objectAt("visit")
         if (visit != null) {
             val candidate = visit.objectAt("topCandidate")
-            val coordinates = parseCoordinates(candidate?.objectAt("placeLocation") ?: visit.objectAt("placeLocation"))
+            val coordinates = parseCoordinates(candidate?.get("placeLocation") ?: visit.get("placeLocation"))
+            val rawName = candidate?.string("name") ?: visit.string("name")
+            val placeName = normaliseGooglePlaceName(rawName)
+                ?: friendlyPlaceType(candidate?.string("semanticType") ?: visit.string("semanticType"))
             return TimelineRecord(
                 id = id,
                 start = start,
                 end = end,
                 kind = RecordKind.VISIT,
                 placeId = candidate?.string("placeId") ?: visit.string("placeId"),
-                placeName = candidate?.string("name")?.takeIf { it.isNotBlank() }
-                    ?: visit.string("name")?.takeIf { it.isNotBlank() }
-                    ?: friendlyPlaceType(candidate?.string("semanticType")),
+                placeName = placeName,
                 latitude = coordinates?.first,
                 longitude = coordinates?.second
             )
@@ -112,11 +113,18 @@ object TimelineParser {
         return null
     }
 
-    private fun friendlyPlaceType(raw: String?): String? = when (raw?.uppercase()) {
+    private fun normaliseGooglePlaceName(raw: String?): String? {
+        val value = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        return friendlyPlaceType(value) ?: value.takeUnless {
+            it.uppercase() in setOf("UNKNOWN", "UNSPECIFIED", "OTHER", "SEARCHED_ADDRESS")
+        }
+    }
+
+    private fun friendlyPlaceType(raw: String?): String? = when (raw?.trim()?.uppercase()) {
         "INFERRED_HOME" -> "Otthon (becsült)"
         "INFERRED_WORK" -> "Munkahely (becsült)"
         "SEARCHED_ADDRESS" -> "Keresett cím"
-        "UNKNOWN", "UNSPECIFIED", "OTHER" -> "Ismeretlen hely"
+        "UNKNOWN", "UNSPECIFIED", "OTHER" -> null
         else -> null
     }
 
@@ -164,14 +172,17 @@ object TimelineParser {
         }
     }
 
-    private fun parseCoordinates(location: JsonObject?): Pair<Double, Double>? {
-        if (location == null) return null
-        parseGeo(location.string("latLng") ?: location.string("latlng") ?: location.string("point"))?.let { return it }
-        val latE7 = location.double("latitudeE7")
-        val lonE7 = location.double("longitudeE7")
+    private fun parseCoordinates(location: JsonElement?): Pair<Double, Double>? {
+        if (location == null || location.isJsonNull) return null
+        if (location.isJsonPrimitive) return parseGeo(runCatching { location.asString }.getOrNull())
+        if (!location.isJsonObject) return null
+        val obj = location.asJsonObject
+        parseGeo(obj.string("latLng") ?: obj.string("latlng") ?: obj.string("point"))?.let { return it }
+        val latE7 = obj.double("latitudeE7")
+        val lonE7 = obj.double("longitudeE7")
         if (latE7 != null && lonE7 != null) return (latE7 / 10_000_000.0) to (lonE7 / 10_000_000.0)
-        val lat = location.double("latitude") ?: location.double("lat")
-        val lon = location.double("longitude") ?: location.double("lng") ?: location.double("lon")
+        val lat = obj.double("latitude") ?: obj.double("lat")
+        val lon = obj.double("longitude") ?: obj.double("lng") ?: obj.double("lon")
         return if (lat != null && lon != null) lat to lon else null
     }
 
