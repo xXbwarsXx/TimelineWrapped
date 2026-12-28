@@ -1,4 +1,9 @@
 package com.xxbwarsxx.timelinewrapped.ui
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.input.pointer.pointerInput
 
 import android.content.Intent
 import android.net.Uri
@@ -89,6 +94,8 @@ private val MutedText = Color(0xFFAAAFC5)
 private val AccentPurple = Color(0xFFB8A7FF)
 private val AccentMint = Color(0xFF85E4CF)
 
+private enum class MainTab { SUMMARY, MAP }
+
 @Composable
 fun TimelineWrappedApp() {
     val context = LocalContext.current
@@ -97,6 +104,7 @@ fun TimelineWrappedApp() {
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var selectedPeriod by remember { mutableStateOf(PeriodType.YEAR) }
+    var selectedTab by remember { mutableStateOf(MainTab.SUMMARY) }
 
     fun processImport(uri: Uri) {
         scope.launch {
@@ -193,7 +201,8 @@ fun TimelineWrappedApp() {
             if (summary == null) WelcomeScreen(errorMessage ?: "Nincs megjeleníthető időszak.", ::launchImport)
             else DashboardScreen(
                 dataset!!, summary, selectedPeriod, { selectedPeriod = it },
-                ::launchImport, { shareSummary(summary) }, errorMessage
+                ::launchImport, { shareSummary(summary) }, errorMessage,
+                selectedTab, { selectedTab = it }
             )
         }
     }
@@ -263,11 +272,80 @@ private fun DashboardScreen(
     onPeriodSelected: (PeriodType) -> Unit,
     onImport: () -> Unit,
     onShare: () -> Unit,
+    errorMessage: String?,
+    selectedTab: MainTab,
+    onTabSelected: (MainTab) -> Unit
+) {
+    Box(Modifier.fillMaxSize()) {
+        AnimatedContent(targetState = selectedTab, modifier = Modifier.fillMaxSize(), label = "main-tab") { tab ->
+            when (tab) {
+                MainTab.SUMMARY -> OverviewContent(dataset, summary, selectedPeriod, onPeriodSelected, onImport, onShare, errorMessage)
+                MainTab.MAP -> MapScreen(dataset)
+            }
+        }
+        BottomPillNavigation(
+            selectedTab = selectedTab,
+            onSelect = onTabSelected,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 24.dp, vertical = 10.dp)
+        )
+    }
+}
+
+@Composable
+private fun BottomPillNavigation(selectedTab: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        color = Color(0xFF1B1E2D).copy(alpha = 0.97f),
+        shape = RoundedCornerShape(30.dp),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+        shadowElevation = 18.dp
+    ) {
+        Row(Modifier.fillMaxWidth().height(64.dp).padding(5.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            NavigationPillItem(Modifier.weight(1f), selectedTab == MainTab.SUMMARY,
+                Icons.Rounded.AutoAwesome, "Összegzés") { onSelect(MainTab.SUMMARY) }
+            NavigationPillItem(Modifier.weight(1f), selectedTab == MainTab.MAP,
+                Icons.Rounded.Map, "Térkép") { onSelect(MainTab.MAP) }
+        }
+    }
+}
+
+@Composable
+private fun NavigationPillItem(
+    modifier: Modifier,
+    selected: Boolean,
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxSize(),
+        color = if (selected) Color(0xFFB7A5FF) else Color.Transparent,
+        contentColor = if (selected) Color(0xFF21134C) else MutedText,
+        shape = RoundedCornerShape(25.dp)
+    ) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(label, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun OverviewContent(
+    dataset: TimelineDataset,
+    summary: TimelineSummary,
+    selectedPeriod: PeriodType,
+    onPeriodSelected: (PeriodType) -> Unit,
+    onImport: () -> Unit,
+    onShare: () -> Unit,
     errorMessage: String?
 ) {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 28.dp),
+            .padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 136.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -278,9 +356,7 @@ private fun DashboardScreen(
             IconButton(onClick = onShare) { Icon(Icons.Rounded.Share, "Megosztás", tint = Color.White) }
             IconButton(onClick = onImport) { Icon(Icons.Rounded.FileUpload, "Új export", tint = AccentMint) }
         }
-
         HeroCard(summary)
-
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PeriodType.entries.forEach { period ->
                 val selected = selectedPeriod == period
@@ -297,7 +373,6 @@ private fun DashboardScreen(
                 }
             }
         }
-
         ChartCard(summary)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             MetricCard(Modifier.weight(1f), Icons.Rounded.Route, "UTAZÁS", summary.tripCount.toString(), "mozgásszakasz")
@@ -313,10 +388,8 @@ private fun DashboardScreen(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.AutoAwesome, tint = AccentPurple, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(7.dp))
-            Text(
-                dataset.parsedSegments.toString() + " idővonalszegmens feldolgozva · az adatok csak ezen az eszközön vannak tárolva",
-                color = MutedText, fontSize = 10.sp, lineHeight = 15.sp
-            )
+            Text(dataset.parsedSegments.toString() + " idővonalszegmens feldolgozva · az adatok csak ezen az eszközön vannak tárolva",
+                color = MutedText, fontSize = 10.sp, lineHeight = 15.sp)
         }
     }
 }
@@ -367,6 +440,9 @@ private fun HeroCard(summary: TimelineSummary) {
 @Composable
 private fun ChartCard(summary: TimelineSummary) {
     val maxValue = (summary.chart.maxOfOrNull { it.value } ?: 0.0).coerceAtLeast(0.1)
+    var selectedIndex by remember(summary) { mutableIntStateOf(-1) }
+    val selectedPoint = summary.chart.getOrNull(selectedIndex)
+
     Surface(color = CardBackground, shape = RoundedCornerShape(25.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -383,32 +459,48 @@ private fun ChartCard(summary: TimelineSummary) {
                 }
                 Text(formatNumber(summary.distanceKm) + " km", color = AccentMint, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             }
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(12.dp))
+            Surface(color = Color(0xFF202234), shape = RoundedCornerShape(13.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(selectedPoint?.detailLabel ?: "Bökj a grafikon egyik oszlopára",
+                        color = if (selectedPoint != null) Color.White else MutedText,
+                        fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                    if (selectedPoint != null) {
+                        Text(formatNumber(selectedPoint.value) + " km", color = AccentMint, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
             Row(
-                Modifier.fillMaxWidth().height(142.dp),
+                Modifier.fillMaxWidth().height(142.dp).pointerInput(summary.chart) {
+                    detectTapGestures { offset ->
+                        if (summary.chart.isNotEmpty() && size.width > 0) {
+                            selectedIndex = (offset.x / size.width * summary.chart.size).toInt().coerceIn(summary.chart.indices)
+                        }
+                    }
+                },
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
-                summary.chart.forEach { point ->
+                summary.chart.forEachIndexed { index, point ->
                     val fraction = (point.value / maxValue).toFloat().coerceIn(0f, 1f)
                     val targetHeight = (fraction * 112f).coerceAtLeast(if (point.value > 0.0) 5f else 3f)
                     val animatedHeight by animateFloatAsState(targetHeight, animationSpec = tween(650), label = point.label)
-                    Column(
-                        Modifier.weight(1f).fillMaxSize(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Bottom
-                    ) {
+                    val isSelected = selectedIndex == index
+                    Column(Modifier.weight(1f).fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Bottom) {
+                        val barModifier = Modifier.width(if (summary.period == PeriodType.YEAR) 12.dp else 18.dp)
+                            .height(animatedHeight.dp).clip(RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp))
                         Box(
-                            Modifier.width(if (summary.period == PeriodType.YEAR) 12.dp else 18.dp)
-                                .height(animatedHeight.dp)
-                                .clip(RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp))
-                                .background(
-                                    if (point.value > 0.0) Brush.verticalGradient(listOf(AccentMint, Color(0xFF7464D6)))
-                                    else Brush.verticalGradient(listOf(Color(0xFF37394B), Color(0xFF292B3B)))
-                                )
+                            if (isSelected) barModifier.background(Color(0xFFFFC58C))
+                            else barModifier.background(
+                                if (point.value > 0.0) Brush.verticalGradient(listOf(AccentMint, Color(0xFF7464D6)))
+                                else Brush.verticalGradient(listOf(Color(0xFF37394B), Color(0xFF292B3B)))
+                            )
                         )
                         Spacer(Modifier.height(9.dp))
-                        Text(point.label, color = MutedText, fontSize = if (summary.period == PeriodType.YEAR) 9.sp else 10.sp, maxLines = 1)
+                        Text(point.label, color = if (isSelected) Color(0xFFFFC58C) else MutedText,
+                            fontSize = if (summary.period == PeriodType.YEAR) 9.sp else 10.sp, maxLines = 1)
                     }
                 }
             }
