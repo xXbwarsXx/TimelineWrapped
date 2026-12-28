@@ -20,14 +20,15 @@ import kotlin.math.sqrt
 
 /**
  * Supports current Android semanticSegments exports and older Takeout timelineObjects.
- * Every segment is parsed independently. The larger rawSignals array is intentionally
- * skipped: it contains sensitive Wi-Fi device identifiers and raw location samples.
+ * Each JSON array entry is processed separately. Raw Wi-Fi scans and device identifiers
+ * inside rawSignals are deliberately skipped; the app only needs the semantic location data.
  */
 object TimelineParser {
     fun parse(file: File): TimelineDataset {
         require(file.exists() && file.isFile) { "A kiválasztott fájl nem található." }
         val records = ArrayList<TimelineRecord>()
         val routes = ArrayList<TimelineRoute>()
+        val memories = ArrayList<JourneyMemory>()
         var profile = TimelineProfile()
         var parsed = 0
         var nextId = 0
@@ -47,6 +48,7 @@ object TimelineParser {
                                         val segment = element.asJsonObject
                                         parseSemantic(segment, nextId++)?.let(records::add)
                                         parseRoute(segment)?.let(routes::add)
+                                        parseJourneyMemory(segment)?.let(memories::add)
                                     }
                                     parsed++
                                 }
@@ -78,7 +80,8 @@ object TimelineParser {
             records = records.sortedBy { it.start },
             parsedSegments = parsed,
             routePaths = routes,
-            profile = profile
+            profile = profile,
+            journeyMemories = memories
         )
     }
 
@@ -125,10 +128,8 @@ object TimelineParser {
             )
         }
 
-        val pathDistance = parsePathDistance(obj)
-        if (pathDistance > 0.0) {
-            return TimelineRecord(id, start, end, RecordKind.MOVEMENT, pathDistance)
-        }
+        // A standalone timelinePath is a GPS trace, not another trip-distance record.
+        // Keeping it out of the movement totals prevents double-counting with activities.
         return null
     }
 
@@ -148,7 +149,7 @@ object TimelineParser {
     }
 
     private fun parseRoute(obj: JsonObject): TimelineRoute? {
-        val path = obj.get("timelinePath")?.takeIf { it.isJsonArray }?.asJsonArray ?: return null
+        val path = obj.arrayAt("timelinePath") ?: return null
         val points = path.mapNotNull { item ->
             if (item.isJsonObject) {
                 parseGeo(item.asJsonObject.string("point"))?.let { GeoPoint(it.first, it.second) }
@@ -159,6 +160,17 @@ object TimelineParser {
             points = points,
             start = parseInstant(obj.string("startTime")),
             end = parseInstant(obj.string("endTime"))
+        )
+    }
+
+    private fun parseJourneyMemory(obj: JsonObject): JourneyMemory? {
+        val trip = obj.objectAt("timelineMemory")?.objectAt("trip") ?: return null
+        val distance = trip.double("distanceFromOriginKms") ?: return null
+        val destinations = trip.arrayAt("destinations")?.size() ?: 0
+        return JourneyMemory(
+            start = parseInstant(obj.string("startTime")),
+            distanceFromOriginKm = distance.coerceAtLeast(0.0),
+            destinationCount = destinations
         )
     }
 
@@ -241,9 +253,8 @@ object TimelineParser {
     }
 
     private fun parsePathDistance(obj: JsonObject): Double {
-        val path = obj.get("timelinePath")
-        if (path == null || !path.isJsonArray) return 0.0
-        val points = path.asJsonArray.mapNotNull { item ->
+        val path = obj.arrayAt("timelinePath") ?: return 0.0
+        val points = path.mapNotNull { item ->
             if (item.isJsonObject) parseGeo(item.asJsonObject.string("point")) else null
         }
         return if (points.size < 2) 0.0 else points.zipWithNext().sumOf { (a, b) ->
@@ -268,9 +279,7 @@ object TimelineParser {
     /** Google exports decorate coordinates with a degree sign, e.g. "47.53°, 21.63°". */
     private fun parseGeo(raw: String?): Pair<Double, Double>? {
         if (raw.isNullOrBlank()) return null
-        val cleaned = raw.removePrefix("geo:").trim()
-            .replace("°", "")
-            .replace("º", "")
+        val cleaned = raw.removePrefix("geo:").trim().replace("°", "").replace("º", "")
         val parts = cleaned.split(",")
         if (parts.size < 2) return null
         val lat = parts[0].trim().toDoubleOrNull() ?: return null

@@ -7,12 +7,7 @@ import java.util.Locale
 enum class RecordKind { VISIT, MOVEMENT }
 
 data class GeoPoint(val latitude: Double, val longitude: Double)
-
-data class TimelineRoute(
-    val points: List<GeoPoint>,
-    val start: Instant?,
-    val end: Instant?
-)
+data class TimelineRoute(val points: List<GeoPoint>, val start: Instant?, val end: Instant?)
 
 data class ProfilePlace(
     val placeId: String?,
@@ -34,11 +29,16 @@ data class FrequentTrip(
 )
 
 data class ModeAffinity(val mode: String, val affinity: Double)
-
 data class TimelineProfile(
     val frequentPlaces: List<ProfilePlace> = emptyList(),
     val frequentTrips: List<FrequentTrip> = emptyList(),
     val travelModeAffinities: List<ModeAffinity> = emptyList()
+)
+
+data class JourneyMemory(
+    val start: Instant?,
+    val distanceFromOriginKm: Double,
+    val destinationCount: Int
 )
 
 data class TimelineRecord(
@@ -71,5 +71,6 @@ data class TimelineDataset(
     val records: List<TimelineRecord>,
     val parsedSegments: Int,
     val routePaths: List<TimelineRoute> = emptyList(),
-    val profile: TimelineProfile = TimelineProfile()
+    val profile: TimelineProfile = TimelineProfile(),
+    val journeyMemories: List<JourneyMemory> = emptyList()
 )
