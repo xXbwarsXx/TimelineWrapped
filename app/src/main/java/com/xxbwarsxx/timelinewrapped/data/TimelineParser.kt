@@ -76,7 +76,9 @@ object TimelineParser {
                 end = end,
                 kind = RecordKind.VISIT,
                 placeId = candidate?.string("placeId") ?: visit.string("placeId"),
-                placeName = candidate?.string("name") ?: candidate?.string("semanticType") ?: visit.string("name"),
+                placeName = candidate?.string("name")?.takeIf { it.isNotBlank() }
+                    ?: visit.string("name")?.takeIf { it.isNotBlank() }
+                    ?: friendlyPlaceType(candidate?.string("semanticType")),
                 latitude = coordinates?.first,
                 longitude = coordinates?.second
             )
@@ -108,6 +110,14 @@ object TimelineParser {
             return TimelineRecord(id, start, end, RecordKind.MOVEMENT, pathDistance)
         }
         return null
+    }
+
+    private fun friendlyPlaceType(raw: String?): String? = when (raw?.uppercase()) {
+        "INFERRED_HOME" -> "Otthon (becsült)"
+        "INFERRED_WORK" -> "Munkahely (becsült)"
+        "SEARCHED_ADDRESS" -> "Keresett cím"
+        "UNKNOWN", "UNSPECIFIED", "OTHER" -> "Ismeretlen hely"
+        else -> null
     }
 
     private fun parseLegacy(obj: JsonObject, id: Int): TimelineRecord? {
