@@ -1,10 +1,45 @@
 package com.xxbwarsxx.timelinewrapped.data
 
-import java.time.Instant
 import java.time.Duration
+import java.time.Instant
 import java.util.Locale
 
 enum class RecordKind { VISIT, MOVEMENT }
+
+data class GeoPoint(val latitude: Double, val longitude: Double)
+
+data class TimelineRoute(
+    val points: List<GeoPoint>,
+    val start: Instant?,
+    val end: Instant?
+)
+
+data class ProfilePlace(
+    val placeId: String?,
+    val label: String?,
+    val latitude: Double?,
+    val longitude: Double?
+)
+
+data class ModeShare(val mode: String, val rate: Double)
+
+data class FrequentTrip(
+    val waypointIds: List<String>,
+    val modeDistribution: List<ModeShare>,
+    val startTimeMinutes: Int,
+    val endTimeMinutes: Int,
+    val durationMinutes: Int,
+    val confidence: Double,
+    val commuteDirection: String
+)
+
+data class ModeAffinity(val mode: String, val affinity: Double)
+
+data class TimelineProfile(
+    val frequentPlaces: List<ProfilePlace> = emptyList(),
+    val frequentTrips: List<FrequentTrip> = emptyList(),
+    val travelModeAffinities: List<ModeAffinity> = emptyList()
+)
 
 data class TimelineRecord(
     val id: Int,
@@ -32,4 +67,9 @@ data class TimelineRecord(
             } else "record-$id"
 }
 
-data class TimelineDataset(val records: List<TimelineRecord>, val parsedSegments: Int)
+data class TimelineDataset(
+    val records: List<TimelineRecord>,
+    val parsedSegments: Int,
+    val routePaths: List<TimelineRoute> = emptyList(),
+    val profile: TimelineProfile = TimelineProfile()
+)

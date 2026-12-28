@@ -1,5 +1,6 @@
 package com.xxbwarsxx.timelinewrapped.data
 
+import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -18,13 +19,16 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Supports the current Android semanticSegments export and older Takeout timelineObjects.
- * Each JSON array element is parsed independently to keep peak memory use predictable.
+ * Supports current Android semanticSegments exports and older Takeout timelineObjects.
+ * Every segment is parsed independently. The larger rawSignals array is intentionally
+ * skipped: it contains sensitive Wi-Fi device identifiers and raw location samples.
  */
 object TimelineParser {
     fun parse(file: File): TimelineDataset {
         require(file.exists() && file.isFile) { "A kiválasztott fájl nem található." }
         val records = ArrayList<TimelineRecord>()
+        val routes = ArrayList<TimelineRoute>()
+        var profile = TimelineProfile()
         var parsed = 0
         var nextId = 0
 
@@ -39,7 +43,11 @@ object TimelineParser {
                                 reader.beginArray()
                                 while (reader.hasNext()) {
                                     val element = JsonParser.parseReader(reader)
-                                    if (element.isJsonObject) parseSemantic(element.asJsonObject, nextId++)?.let(records::add)
+                                    if (element.isJsonObject) {
+                                        val segment = element.asJsonObject
+                                        parseSemantic(segment, nextId++)?.let(records::add)
+                                        parseRoute(segment)?.let(routes::add)
+                                    }
                                     parsed++
                                 }
                                 reader.endArray()
@@ -48,10 +56,16 @@ object TimelineParser {
                                 reader.beginArray()
                                 while (reader.hasNext()) {
                                     val element = JsonParser.parseReader(reader)
-                                    if (element.isJsonObject) parseLegacy(element.asJsonObject, nextId++)?.let(records::add)
+                                    if (element.isJsonObject) {
+                                        parseLegacy(element.asJsonObject, nextId++)?.let(records::add)
+                                    }
                                     parsed++
                                 }
                                 reader.endArray()
+                            }
+                            "userLocationProfile" -> {
+                                val element = JsonParser.parseReader(reader)
+                                if (element.isJsonObject) profile = parseProfile(element.asJsonObject)
                             }
                             else -> reader.skipValue()
                         }
@@ -60,7 +74,12 @@ object TimelineParser {
                 }
             }
         }
-        return TimelineDataset(records.sortedBy { it.start }, parsed)
+        return TimelineDataset(
+            records = records.sortedBy { it.start },
+            parsedSegments = parsed,
+            routePaths = routes,
+            profile = profile
+        )
     }
 
     private fun parseSemantic(obj: JsonObject, id: Int): TimelineRecord? {
@@ -89,8 +108,8 @@ object TimelineParser {
         if (activity != null) {
             val candidate = activity.objectAt("topCandidate")
             val mode = candidate?.string("type") ?: activity.string("type") ?: "OTHER"
-            val startPoint = parseCoordinates(activity.objectAt("start"))
-            val endPoint = parseCoordinates(activity.objectAt("end"))
+            val startPoint = parseCoordinates(activity.get("start"))
+            val endPoint = parseCoordinates(activity.get("end"))
             val distance = activity.double("distanceMeters")
                 ?: activity.double("distance")
                 ?: parsePathDistance(obj)
@@ -122,10 +141,70 @@ object TimelineParser {
 
     private fun friendlyPlaceType(raw: String?): String? = when (raw?.trim()?.uppercase()) {
         "INFERRED_HOME" -> "Otthon (becsült)"
-        "INFERRED_WORK" -> "Munkahely (becsült)"
+        "INFERRED_WORK", "WORK" -> "Munkahely (becsült)"
         "SEARCHED_ADDRESS" -> "Keresett cím"
         "UNKNOWN", "UNSPECIFIED", "OTHER" -> null
         else -> null
+    }
+
+    private fun parseRoute(obj: JsonObject): TimelineRoute? {
+        val path = obj.get("timelinePath")?.takeIf { it.isJsonArray }?.asJsonArray ?: return null
+        val points = path.mapNotNull { item ->
+            if (item.isJsonObject) {
+                parseGeo(item.asJsonObject.string("point"))?.let { GeoPoint(it.first, it.second) }
+            } else null
+        }
+        if (points.size < 2) return null
+        return TimelineRoute(
+            points = points,
+            start = parseInstant(obj.string("startTime")),
+            end = parseInstant(obj.string("endTime"))
+        )
+    }
+
+    private fun parseProfile(obj: JsonObject): TimelineProfile {
+        val frequentPlaces = obj.arrayAt("frequentPlaces")?.mapNotNull { element ->
+            if (!element.isJsonObject) return@mapNotNull null
+            val place = element.asJsonObject
+            val coordinates = parseGeo(place.string("placeLocation"))
+            ProfilePlace(
+                placeId = place.string("placeId"),
+                label = place.string("label"),
+                latitude = coordinates?.first,
+                longitude = coordinates?.second
+            )
+        }.orEmpty()
+
+        val frequentTrips = obj.arrayAt("frequentTrips")?.mapNotNull { element ->
+            if (!element.isJsonObject) return@mapNotNull null
+            val trip = element.asJsonObject
+            val distribution = trip.arrayAt("modeDistribution")?.mapNotNull { share ->
+                if (!share.isJsonObject) null else ModeShare(
+                    share.asJsonObject.string("mode") ?: "UNKNOWN",
+                    share.asJsonObject.double("rate") ?: 0.0
+                )
+            }.orEmpty()
+            FrequentTrip(
+                waypointIds = trip.arrayAt("waypointIds")?.mapNotNull {
+                    runCatching { it.asString }.getOrNull()
+                }.orEmpty(),
+                modeDistribution = distribution,
+                startTimeMinutes = trip.int("startTimeMinutes") ?: 0,
+                endTimeMinutes = trip.int("endTimeMinutes") ?: 0,
+                durationMinutes = trip.int("durationMinutes") ?: 0,
+                confidence = trip.double("confidence") ?: 0.0,
+                commuteDirection = trip.string("commuteDirection") ?: "UNKNOWN"
+            )
+        }.orEmpty()
+
+        val affinities = obj.objectAt("persona")?.arrayAt("travelModeAffinities")?.mapNotNull { element ->
+            if (!element.isJsonObject) null else ModeAffinity(
+                element.asJsonObject.string("mode") ?: "UNKNOWN",
+                element.asJsonObject.double("affinity") ?: 0.0
+            )
+        }.orEmpty()
+
+        return TimelineProfile(frequentPlaces, frequentTrips, affinities)
     }
 
     private fun parseLegacy(obj: JsonObject, id: Int): TimelineRecord? {
@@ -147,8 +226,8 @@ object TimelineParser {
         val activity = obj.objectAt("activitySegment") ?: return null
         val duration = activity.objectAt("duration")
         val start = parseInstant(duration?.string("startTimestamp")) ?: return null
-        val startPoint = parseCoordinates(activity.objectAt("startLocation"))
-        val endPoint = parseCoordinates(activity.objectAt("endLocation"))
+        val startPoint = parseCoordinates(activity.get("startLocation"))
+        val endPoint = parseCoordinates(activity.get("endLocation"))
         return TimelineRecord(
             id = id,
             start = start,
@@ -186,9 +265,13 @@ object TimelineParser {
         return if (lat != null && lon != null) lat to lon else null
     }
 
+    /** Google exports decorate coordinates with a degree sign, e.g. "47.53°, 21.63°". */
     private fun parseGeo(raw: String?): Pair<Double, Double>? {
         if (raw.isNullOrBlank()) return null
-        val parts = raw.removePrefix("geo:").trim().split(",")
+        val cleaned = raw.removePrefix("geo:").trim()
+            .replace("°", "")
+            .replace("º", "")
+        val parts = cleaned.split(",")
         if (parts.size < 2) return null
         val lat = parts[0].trim().toDoubleOrNull() ?: return null
         val lon = parts[1].trim().toDoubleOrNull() ?: return null
@@ -219,6 +302,9 @@ object TimelineParser {
     private fun JsonObject.objectAt(key: String): JsonObject? =
         get(key)?.takeIf { it.isJsonObject }?.asJsonObject
 
+    private fun JsonObject.arrayAt(key: String): JsonArray? =
+        get(key)?.takeIf { it.isJsonArray }?.asJsonArray
+
     private fun JsonObject.string(key: String): String? {
         val value = get(key) ?: return null
         if (value.isJsonNull || !value.isJsonPrimitive) return null
@@ -230,4 +316,6 @@ object TimelineParser {
         if (value.isJsonNull || !value.isJsonPrimitive) return null
         return runCatching { value.asDouble }.getOrNull()
     }
+
+    private fun JsonObject.int(key: String): Int? = double(key)?.toInt()
 }
