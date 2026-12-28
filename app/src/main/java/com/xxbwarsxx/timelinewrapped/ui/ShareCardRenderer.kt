@@ -21,7 +21,7 @@ import java.util.Locale
  */
 object ShareCardRenderer {
     private const val WIDTH = 1080
-    private const val HEIGHT = 1800
+    private const val HEIGHT = 2020
 
     fun render(context: Context, summary: TimelineSummary): android.net.Uri {
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
@@ -104,7 +104,7 @@ object ShareCardRenderer {
             drawText(canvas, paint, formatNumber(mode.distanceKm) + " km", 970f, y, 19f, 0xFFAAAFC5.toInt(), false, Paint.Align.RIGHT)
         }
 
-        drawText(canvas, paint, "KÉSZÜLT A TIMELINE WRAPPEDDEL", 80f, 1770f, 18f, 0xFFAAAFC5.toInt(), true)
+        drawText(canvas, paint, "KÉSZÜLT A TIMELINE WRAPPEDDEL", 80f, 1970f, 18f, 0xFFAAAFC5.toInt(), true)
 
         val directory = File(context.cacheDir, "shared").apply { mkdirs() }
         val output = File(directory, "timeline-wrapped.png")
