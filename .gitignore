@@ -12,3 +12,7 @@ captures/
 *.keystore
 Timeline.json
 timeline_export.json
+
+# Stable non-production debug key used by CI for upgrade-compatible debug APKs.
+!app/signing/
+!app/signing/timelinewrapped-debug.keystore
