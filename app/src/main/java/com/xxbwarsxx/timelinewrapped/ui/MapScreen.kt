@@ -516,11 +516,12 @@ background:rgba(9,10,18,.85);color:#c1c2d3;font:11px Roboto,Arial,sans-serif;dis
 </style>
 <script>
 (function(){
-  const loading = document.getElementById('loading');
   window.__showMapError = function(message){
+    const loading = document.getElementById('loading');
     if (!loading) return;
     loading.style.display='flex';
-    loading.textContent=message;
+    loading.innerHTML='<span></span><button id="retry" onclick="location.reload()">Újrapróbálás</button>';
+    loading.querySelector('span').textContent=message;
     const retry=document.getElementById('retry');
     if(retry)retry.style.display='inline-block';
   };
@@ -529,6 +530,7 @@ background:rgba(9,10,18,.85);color:#c1c2d3;font:11px Roboto,Arial,sans-serif;dis
     return true;
   };
   window.__mapBootTimer=setTimeout(function(){
+    const loading = document.getElementById('loading');
     if(loading && loading.style.display!=='none'){
       window.__showMapError('A térkép nem válaszolt. Ellenőrizd az internetkapcsolatot, majd próbáld újra.');
     }
