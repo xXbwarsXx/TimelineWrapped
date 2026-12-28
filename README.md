@@ -41,3 +41,15 @@ GitHub Actions builds a debug APK on every push to `main` and uploads it as an a
 - Stable debug signing key for upgrade-compatible debug APK builds.
 
 **Debug signing note:** the repository contains a public, non-production debug key so successive CI APKs can update each other. Do not use this key for production releases.
+
+
+## Version 0.4.0
+
+- Fixed Google Timeline coordinates with degree symbols.
+- Interactive visit map with clustered markers and an optional GPS route layer.
+- Parses Google frequent places, commute patterns and travel-mode affinity metadata.
+- Shows recognized longer-trip memories in the summary.
+- Keeps rawSignals (including Wi-Fi scan identifiers) out of the app.
+- GPS traces are kept separate from activity distances to avoid double counting.
+
+The map uses OpenStreetMap/CARTO tiles and Leaflet libraries over the internet. Place coordinates and route geometry are prepared locally from the imported export.

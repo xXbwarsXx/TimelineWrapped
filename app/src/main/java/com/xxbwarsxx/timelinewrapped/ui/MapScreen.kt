@@ -278,7 +278,7 @@ color:#c1c2d3;background:#0c0e19;font:14px Roboto,Arial,sans-serif}
   const bounds=[];
   function escapeHtml(value){return String(value).replace(/[&<>"']/g,function(c){
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
-  const cluster=L.markerClusterGroup({showCoverageOnHover:false,spiderfyOnMaxZoom:true,maxClusterRadius:48});
+  const cluster=typeof L.markerClusterGroup==='function' ? L.markerClusterGroup({showCoverageOnHover:false,spiderfyOnMaxZoom:true,maxClusterRadius:48}) : L.featureGroup();
   places.forEach(function(point){
     const location=[point.lat,point.lon];bounds.push(location);
     const icon=L.divIcon({className:'tw-marker',
