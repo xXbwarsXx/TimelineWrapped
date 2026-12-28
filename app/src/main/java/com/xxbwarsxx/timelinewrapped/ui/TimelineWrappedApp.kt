@@ -151,28 +151,24 @@ fun TimelineWrappedApp() {
     }
 
     fun shareSummary(summary: TimelineSummary) {
-        val title = when (summary.period) {
-            PeriodType.WEEK -> "Heti összefoglalóm"
-            PeriodType.MONTH -> "Havi összefoglalóm"
-            PeriodType.YEAR -> "Éves összefoglalóm"
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    ShareCardRenderer.render(context, summary)
+                }
+            }.onSuccess { uri ->
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "image/png"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, "Timeline Wrapped")
+                    clipData = android.content.ClipData.newUri(context.contentResolver, "Timeline Wrapped", uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(intent, "Wrapped-kártya megosztása"))
+            }.onFailure {
+                errorMessage = "A megosztókép elkészítése nem sikerült: " + (it.message ?: "ismeretlen hiba")
+            }
         }
-        val shareText = buildString {
-            appendLine("✨ Timeline Wrapped – " + title)
-            appendLine("📍 Megtett távolság: " + formatNumber(summary.distanceKm) + " km")
-            appendLine("🧭 Utazások: " + summary.tripCount)
-            appendLine("📌 Helylátogatások: " + summary.visitCount)
-            appendLine("🌍 Különböző helyek: " + summary.placesCount)
-            appendLine("⏱️ Úton töltött idő: " + formatDuration(summary.travelMinutes))
-            appendLine("📅 Aktív napok: " + summary.activeDays)
-            appendLine("🏆 Leghosszabb út: " + formatNumber(summary.longestTripKm) + " km")
-            append("Timeline Wrapped")
-        }
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, title)
-            putExtra(Intent.EXTRA_TEXT, shareText)
-        }
-        context.startActivity(Intent.createChooser(intent, "Összefoglaló megosztása"))
     }
 
     Column(
