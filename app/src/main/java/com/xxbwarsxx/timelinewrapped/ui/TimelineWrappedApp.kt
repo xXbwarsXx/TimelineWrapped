@@ -4,6 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.input.pointer.pointerInput
+import com.xxbwarsxx.timelinewrapped.data.JourneyMemory
+import com.xxbwarsxx.timelinewrapped.data.TimelineProfile
 
 import android.content.Intent
 import android.net.Uri
@@ -383,6 +385,10 @@ private fun OverviewContent(
             MetricCard(Modifier.weight(1f), Icons.Rounded.CalendarMonth, "LEGHOSSZABB ÚT", formatNumber(summary.longestTripKm) + " km", "egyetlen szakasz")
         }
         if (summary.modes.isNotEmpty()) ModesCard(summary)
+        if (dataset.profile.frequentTrips.isNotEmpty() || dataset.profile.travelModeAffinities.isNotEmpty()) {
+            ProfileInsightsCard(dataset.profile)
+        }
+        if (dataset.journeyMemories.isNotEmpty()) JourneyMemoriesCard(dataset.journeyMemories)
         if (summary.topPlaces.isNotEmpty()) PlacesCard(summary)
         errorMessage?.let { Text(it, color = Color(0xFFFFA0A8), fontSize = 12.sp) }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -550,6 +556,106 @@ private fun ModesCard(summary: TimelineSummary) {
             }
         }
     }
+}
+
+@Composable
+private fun ProfileInsightsCard(profile: com.xxbwarsxx.timelinewrapped.data.TimelineProfile) {
+    val trips = profile.frequentTrips.sortedByDescending { it.confidence }.take(3)
+    val affinities = profile.travelModeAffinities.sortedByDescending { it.affinity }.take(3)
+    Surface(color = CardBackground, shape = RoundedCornerShape(25.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("UTAZÁSI SZOKÁSAID", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 0.5.sp)
+                Text(
+                    profile.frequentTrips.size.toString() + " visszatérő útvonal a Google profilja alapján",
+                    color = MutedText, fontSize = 11.sp
+                )
+            }
+            trips.forEachIndexed { index, trip ->
+                val direction = when (trip.commuteDirection) {
+                    "COMMUTE_DIRECTION_HOME_TO_WORK" -> "Otthon → munkahely"
+                    "COMMUTE_DIRECTION_WORK_TO_HOME" -> "Munkahely → otthon"
+                    else -> "Visszatérő útvonal"
+                }
+                val mainMode = trip.modeDistribution.maxByOrNull { it.rate }?.mode
+                val modeLabel = mainMode?.let {
+                    com.xxbwarsxx.timelinewrapped.domain.TimelineAnalytics.modeInfo(
+                        com.xxbwarsxx.timelinewrapped.domain.TimelineAnalytics.normaliseMode(it)
+                    ).first
+                } ?: "Vegyes közlekedés"
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(direction, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text((trip.confidence * 100).toInt().coerceIn(0, 100).toString() + "%",
+                            color = AccentMint, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text(
+                        "Indulás kb. " + formatClock(trip.startTimeMinutes) +
+                            "  ·  " + trip.durationMinutes + " perc  ·  " + modeLabel,
+                        color = MutedText, fontSize = 10.sp
+                    )
+                }
+                if (index != trips.lastIndex || affinities.isNotEmpty()) {
+                    androidx.compose.material3.HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+                }
+            }
+
+            if (affinities.isNotEmpty()) {
+                Text("JELLEMZŐ KÖZLEKEDÉSI MÓDOK", color = MutedText, fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp)
+                affinities.forEach { affinity ->
+                    val label = com.xxbwarsxx.timelinewrapped.domain.TimelineAnalytics.modeInfo(
+                        com.xxbwarsxx.timelinewrapped.domain.TimelineAnalytics.normaliseMode(affinity.mode)
+                    ).first
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                        Text((affinity.affinity * 100).toInt().coerceIn(0, 100).toString() + "%",
+                            color = AccentPurple, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun JourneyMemoriesCard(memories: List<JourneyMemory>) {
+    val furthest = memories.maxByOrNull { it.distanceFromOriginKm } ?: return
+    val highlights = memories.sortedByDescending { it.distanceFromOriginKm }.take(3)
+    Surface(color = CardBackground, shape = RoundedCornerShape(25.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("HOSSZABB UTAZÁSOK", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(memories.size.toString() + " út a Google által felismert utazási emlékek között",
+                    color = MutedText, fontSize = 11.sp)
+            }
+            Row(verticalAlignment = Alignment.Bottom) {
+                Column(Modifier.weight(1f)) {
+                    Text("LEGTÁVOLABBI ÚT", color = MutedText, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
+                    Text(formatNumber(furthest.distanceFromOriginKm) + " km", color = AccentMint, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                    Text("távolság az indulási ponttól", color = MutedText, fontSize = 10.sp)
+                }
+                Text(furthest.destinationCount.toString() + " célállomás", color = AccentPurple, fontSize = 11.sp)
+            }
+            androidx.compose.material3.HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+            highlights.forEach { memory ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        memory.start?.atZone(java.time.ZoneId.systemDefault())
+                            ?.format(DateTimeFormatter.ofPattern("yyyy. MMM d.", Locale("hu", "HU"))) ?: "Dátum nélkül",
+                        color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1f)
+                    )
+                    Text(formatNumber(memory.distanceFromOriginKm) + " km",
+                        color = MutedText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+private fun formatClock(minutes: Int): String {
+    val minuteOfDay = ((minutes % 1440) + 1440) % 1440
+    return "%02d:%02d".format(Locale.ROOT, minuteOfDay / 60, minuteOfDay % 60)
 }
 
 @Composable
