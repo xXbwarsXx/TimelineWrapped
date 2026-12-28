@@ -53,3 +53,12 @@ GitHub Actions builds a debug APK on every push to `main` and uploads it as an a
 - GPS traces are kept separate from activity distances to avoid double counting.
 
 The map uses OpenStreetMap/CARTO tiles and Leaflet libraries over the internet. Place coordinates and route geometry are prepared locally from the imported export.
+
+
+## Version 0.5.0
+
+- Fixed the map HTML data injection so the JavaScript receives valid JSON (the previous build kept an extra backslash before the injected arrays).
+- Added a visible map loading timeout, retry action and tile-provider fallback.
+- Removed the optional marker-cluster plugin dependency; 313 unique visit markers are light enough for Leaflet's built-in feature group.
+- Added explicit, user-triggered Google Place ID address resolution through Geocoding API v4.
+- Resolved place addresses are cached locally. No place IDs are sent until the user saves an API key and starts the lookup.
