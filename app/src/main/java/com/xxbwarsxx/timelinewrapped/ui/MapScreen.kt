@@ -177,7 +177,8 @@ private fun buildVisitPoints(dataset: TimelineDataset): List<VisitMapPoint> {
     return visits.groupBy { record ->
         record.placeId?.let { "place:$it" }
             ?: "%.4f,%.4f".format(Locale.US, record.latitude, record.longitude)
-    }.mapIndexed { index, (_, records) ->
+    }.entries.mapIndexed { index, entry ->
+        val records = entry.value
         val first = records.first()
         val latitude = records.mapNotNull { it.latitude }.average()
         val longitude = records.mapNotNull { it.longitude }.average()
